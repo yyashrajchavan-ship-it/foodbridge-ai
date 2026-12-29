@@ -1,6 +1,7 @@
-﻿from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import math
+from datetime import date
 import re
 
 from app.database.database import get_db
@@ -79,7 +80,7 @@ def get_ngo_dashboard_stats(
     available_donations_query = (
         db.query(Donation, Business)
         .outerjoin(Business, Donation.business_id == Business.id)
-        .filter(Donation.status == "Available")
+        .filter(Donation.status == "Available", Donation.expiry_date >= date.today().isoformat())
         .all()
     )
     available_count = len(available_donations_query)
@@ -186,7 +187,7 @@ def get_available_donations(
     results = (
         db.query(Donation, Business)
         .outerjoin(Business, Donation.business_id == Business.id)
-        .filter(Donation.status == "Available")
+        .filter(Donation.status == "Available", Donation.expiry_date >= date.today().isoformat())
         .all()
     )
 
@@ -384,7 +385,6 @@ def accept_donation(
     if not ngo:
         raise HTTPException(status_code=404, detail="NGO profile not found")
 
-    from datetime import date
     if donation.expiry_date < date.today().isoformat():
         raise HTTPException(409,'Offer has expired')
     if not db.query(Donation).filter_by(id=donation_id,status="Available").update({"status":"Accepted","accepted_by_ngo_id":ngo.id}):

@@ -71,6 +71,8 @@ def get_inventory(db: Session, business_id: int):
 
     for item in items:
 
+        if item.status == "Donated":
+            continue
         new_status = calculate_status(item.expiry_date)
 
         if item.status != new_status:

@@ -2,7 +2,7 @@ from pydantic import BaseModel
 
 
 class InventoryCreate(BaseModel):
-    business_id: int
+    business_id: int | None = None
 
     product_name: str
     category: str

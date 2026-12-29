@@ -2,6 +2,9 @@
 !Dockerfile
 !backend/
 !backend/requirements.txt
+!backend/requirements-test.txt
+!backend/tests/
+!backend/tests/test_flow.py
 !backend/app/
 !backend/app/**
 !frontend/

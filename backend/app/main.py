@@ -113,6 +113,15 @@ def health():
         conn.execute(text("SELECT 1"))
     return {"status":"ok"}
 
+@app.get("/api/community")
+def community():
+    with engine.connect() as conn:
+        return dict(conn.execute(text("""
+            SELECT (SELECT count(*) FROM donations) AS offers,
+                   (SELECT count(*) FROM ngos) AS organizations,
+                   (SELECT count(*) FROM donations WHERE status = 'Completed') AS completed
+        """)).mappings().one())
+
 web=(Path(__file__).resolve().parents[2]/"frontend"/"dist").resolve()
 @app.get("/{path:path}",include_in_schema=False)
 def frontend(path:str):

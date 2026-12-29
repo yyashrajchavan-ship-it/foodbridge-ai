@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import api from "../services/api";
 import { Link } from "react-router-dom";
 import LanguageSelector from "../components/LanguageSelector";
 import {
@@ -13,19 +15,27 @@ import {
 } from "lucide-react";
 
 export default function LandingPage() {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/api/community", {signal: controller.signal})
+      .then(({data}) => setStats(data))
+      .catch(() => setStats(null));
+    return () => controller.abort();
+  }, []);
   const roles = [
     {
       title: "Food Business",
       badge: "Commercial Donor",
-      desc: "Post surplus food, predict waste with AI, and generate Section 80G tax certificates.",
+      desc: "Manage inventory, estimate surplus and track your food donations.",
       icon: Building2,
       path: "/register/business",
       btnText: "Business Portal",
     },
     {
-      title: "Verified NGO",
+      title: "NGO",
       badge: "Shelter Network",
-      desc: "Claim fresh donations in real-time, matched automatically to your shelter capacity.",
+      desc: "Browse available donations and reserve a pickup for your organisation.",
       icon: HeartHandshake,
       path: "/register/ngo",
       btnText: "NGO Shelter Portal",
@@ -62,7 +72,7 @@ export default function LandingPage() {
     {
       icon: ShieldCheck,
       title: "2-Step OTP Handover",
-      desc: "Cryptographic verification at pickup and drop-off ensures food safety.",
+      desc: "Separate codes confirm collection and delivery with the people involved.",
     },
   ];
 
@@ -153,16 +163,16 @@ export default function LandingPage() {
           {/* Clean 3-Metric Bar */}
           <div className="pt-8 grid grid-cols-3 gap-3 max-w-xl mx-auto">
             <div className="bg-white/90 backdrop-blur-sm border border-sky-100 p-4 rounded-2xl shadow-sm">
-              <p className="text-xl sm:text-2xl font-black text-blue-600">50K+</p>
-              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Meals Saved</p>
+              <p className="text-xl sm:text-2xl font-black text-blue-600">{stats?.offers ?? "—"}</p>
+              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Donations posted</p>
             </div>
             <div className="bg-white/90 backdrop-blur-sm border border-sky-100 p-4 rounded-2xl shadow-sm">
-              <p className="text-xl sm:text-2xl font-black text-sky-600">150+</p>
-              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Active Partners</p>
+              <p className="text-xl sm:text-2xl font-black text-sky-600">{stats?.organizations ?? "—"}</p>
+              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Registered NGOs</p>
             </div>
             <div className="bg-white/90 backdrop-blur-sm border border-sky-100 p-4 rounded-2xl shadow-sm">
-              <p className="text-xl sm:text-2xl font-black text-cyan-600">99.2%</p>
-              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Safe Handovers</p>
+              <p className="text-xl sm:text-2xl font-black text-cyan-600">{stats?.completed ?? "—"}</p>
+              <p className="text-[10px] sm:text-xs text-slate-500 font-medium mt-0.5">Completed deliveries</p>
             </div>
           </div>
         </div>

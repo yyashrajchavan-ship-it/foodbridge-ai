@@ -10,13 +10,10 @@ export default function AddInventoryPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const storedUser = JSON.parse(localStorage.getItem("user"));
-  const businessId = storedUser?.business?.id;
 
   const [loading, setLoading] = useState(false);
 
   const [formData, setFormData] = useState({
-    business_id: businessId,
     product_name: "",
     category: "",
     quantity: "",

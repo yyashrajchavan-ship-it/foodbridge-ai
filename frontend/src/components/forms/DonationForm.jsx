@@ -58,7 +58,6 @@ export default function DonationForm() {
     setMessage("");
 
     try {
-      console.log("Submitting Donation:", formData);
       await createDonation(formData);
 
       setMessage("Donation added successfully!");
