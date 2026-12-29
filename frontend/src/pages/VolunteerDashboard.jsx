@@ -28,12 +28,17 @@ export default function VolunteerDashboard() {
   });
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) loadDashboard(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     loadDashboard();
   }, []);
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getVolunteerDashboard();
       setDashboardData(data);
     } catch (error) {

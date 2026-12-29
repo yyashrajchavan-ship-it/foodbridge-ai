@@ -8,12 +8,17 @@ export default function AcceptedDonationsPage() {
   const [actionLoading, setActionLoading] = useState(null);
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) loadAcceptedDonations(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     loadAcceptedDonations();
   }, []);
 
-  const loadAcceptedDonations = async () => {
+  const loadAcceptedDonations = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getAcceptedDonations();
       setAcceptedDonations(Array.isArray(data) ? data : []);
     } catch (error) {
@@ -78,7 +83,7 @@ export default function AcceptedDonationsPage() {
         ) : (
           <div className="grid gap-6">
             {acceptedDonations.map((item) => {
-              const deliveryOTP = item.delivery_otp || ((item.id * 243 + 7913) % 9000 + 1000);
+              const deliveryOTP = item.delivery_otp || "Awaiting rider";
               const rider = item.rider;
 
               return (

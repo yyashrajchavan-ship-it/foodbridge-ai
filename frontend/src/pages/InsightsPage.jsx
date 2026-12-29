@@ -265,8 +265,7 @@ export default function InsightsPage() {
                     💡 AI Smart Optimization Tip
                   </p>
                   <p className="text-xs text-gray-300 leading-relaxed">
-                    Based on historical Friday sales patterns, bakery and dairy items experience 18% surplus.
-                    We recommend triggering <strong>1-Click Auto Donate</strong> on Thursday evenings to ensure maximum fresh pickup by local NGOs.
+                    Check the seven-day forecast on your dashboard. Review upcoming expiry dates before donating available stock.
                   </p>
                 </div>
               </div>

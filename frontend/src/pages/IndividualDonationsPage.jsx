@@ -21,12 +21,17 @@ export default function IndividualDonationsPage() {
   });
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) loadDonations(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     loadDonations();
   }, []);
 
-  const loadDonations = async () => {
+  const loadDonations = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getIndividualDashboard();
       setDonations(data.my_donations || []);
       if (data.user_profile) {
@@ -131,7 +136,7 @@ export default function IndividualDonationsPage() {
                 <tbody className="divide-y divide-gray-100 text-sm">
                   {filtered.map((item) => (
                     <tr key={item.id} className="hover:bg-emerald-50/50 transition">
-                      <td className="p-4 font-bold text-gray-900">🍱 {item.food_name}</td>
+                      <td className="p-4 font-bold text-gray-900">🍱 {item.food_name}{item.pickup_otp && <strong className="block text-emerald-800">Pickup OTP · {item.pickup_otp}</strong>}</td>
                       <td className="p-4 text-gray-600">
                         <span className="bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg text-xs font-semibold">
                           {item.food_category}

@@ -10,12 +10,17 @@ export default function AvailableDonationsPage() {
   const [claimingId, setClaimingId] = useState(null);
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) fetchDonations(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     fetchDonations();
   }, []);
 
-  const fetchDonations = async () => {
+  const fetchDonations = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getAvailableDonations();
       setDonations(data);
     } catch (error) {

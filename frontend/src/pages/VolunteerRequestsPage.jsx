@@ -15,12 +15,17 @@ export default function VolunteerRequestsPage() {
   });
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) loadRequests(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     loadRequests();
   }, []);
 
-  const loadRequests = async () => {
+  const loadRequests = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getVolunteerDashboard();
       setDashboardData(data);
     } catch (err) {

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+﻿from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 import csv
 import io
@@ -22,6 +22,12 @@ router = APIRouter(
 )
 
 
+def owned_business(db, user):
+    business = db.query(Business).filter_by(user_id=user.id).first()
+    if not business:
+        raise HTTPException(403,"Business account required")
+    return business
+
 @router.post("/")
 def add_inventory(
     data: InventoryCreate,
@@ -40,6 +46,7 @@ def add_inventory(
             detail="Business profile not found."
         )
 
+    data.business_id = business.id
     item = add_inventory_item(
         db,
         data
@@ -71,17 +78,6 @@ def my_inventory(
     )
 
 
-@router.get("/{business_id}")
-def inventory_list(
-    business_id: int,
-    db: Session = Depends(get_db)
-):
-    return get_inventory(
-        db,
-        business_id
-    )
-
-
 @router.post("/upload-csv/{business_id}")
 async def upload_inventory_csv(
     business_id: int,
@@ -89,21 +85,16 @@ async def upload_inventory_csv(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    # Resolve real business ID from current_user if business_id is invalid
-    if not business_id or business_id == 0:
-        biz = db.query(Business).filter(Business.user_id == current_user.id).first()
-        if biz:
-            business_id = biz.id
-        else:
-            raise HTTPException(status_code=404, detail="Business profile not found.")
-
+    business_id = owned_business(db,current_user).id
     if not file.filename.lower().endswith(".csv"):
         raise HTTPException(
             status_code=400,
             detail="Please upload a valid .csv file."
         )
 
-    content = await file.read()
+    content = await file.read(2_000_001)
+    if len(content)>2_000_000:
+        raise HTTPException(413,"Maximum CSV size is 2 MB")
     try:
         csv_text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -172,6 +163,7 @@ async def upload_inventory_csv(
 @router.delete("/{item_id}")
 def delete_inventory_item(
     item_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     item = (
@@ -180,7 +172,8 @@ def delete_inventory_item(
         .first()
     )
 
-    if not item:
+    business = owned_business(db,current_user)
+    if not item or item.business_id != business.id:
         raise HTTPException(
             status_code=404,
             detail="Inventory item not found."
@@ -201,13 +194,16 @@ def auto_donate_inventory_route(
     db: Session = Depends(get_db)
 ):
     item = db.query(Inventory).filter(Inventory.id == item_id).first()
-    if not item:
+    business = owned_business(db,current_user)
+    if not item or item.business_id != business.id:
         raise HTTPException(
             status_code=404,
             detail="Inventory item not found."
         )
 
-    # Convert inventory item to donation
+    if item.status=="Donated" or item.expiry_date < date.today().isoformat():
+        raise HTTPException(409,"Inventory expired or already donated")
+
     donation_data = type('DonationData', (), {
         "business_id": item.business_id,
         "food_name": item.product_name,
@@ -215,16 +211,17 @@ def auto_donate_inventory_route(
         "quantity": f"{item.quantity} {item.unit or 'pcs'}",
         "manufacturing_date": item.manufacturing_date or str(date.today()),
         "expiry_date": item.expiry_date,
-        "pickup_address": "Main Store Pickup Location",
+        "pickup_address": business.address,
         "pickup_time": "10:00 AM - 6:00 PM",
-        "contact_person": "Inventory Manager",
-        "phone": "+91 98765 43210",
+        "contact_person": business.owner_name,
+        "phone": business.phone,
         "special_instructions": "Auto-donated from surplus inventory system",
         "image_url": item.image_url
     })()
 
+    if not db.query(Inventory).filter(Inventory.id==item.id, Inventory.status!="Donated").update({"status":"Donated"}):
+        raise HTTPException(409,"Already donated")
     donation = create_donation(db, donation_data)
-    item.status = "Donated"
     db.commit()
 
     return {

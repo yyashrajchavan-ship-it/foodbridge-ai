@@ -1,3 +1,4 @@
+from app.models.delivery import DeliveryTask
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import math
@@ -36,14 +37,8 @@ def get_individual_dashboard(
 ):
     indiv = db.query(Individual).filter(Individual.user_id == current_user.id).first()
 
-    # User's donations (using individual_id, phone, or name)
-    user_donations = []
-    if indiv:
-        user_donations = db.query(Donation).filter(
-            (Donation.individual_id == indiv.id) |
-            (Donation.phone == indiv.phone) |
-            ((Donation.contact_person == indiv.full_name) & (Donation.donor_type == "individual"))
-        ).order_by(Donation.created_at.desc()).all()
+    user_donations=db.query(Donation).filter_by(individual_id=indiv.id).order_by(Donation.created_at.desc()).all()
+    codes=dict(db.query(DeliveryTask.donation_id,DeliveryTask.pickup_otp).join(Donation).filter(Donation.individual_id==indiv.id,DeliveryTask.status=="Accepted").all())
 
     total_donations_posted = len(user_donations)
     completed_donations = [d for d in user_donations if d.status == "Completed"]
@@ -99,7 +94,7 @@ def get_individual_dashboard(
         "badges": badges,
         "my_donations": [
             {
-                "id": d.id,
+                "id": d.id, "pickup_otp": codes.get(d.id),
                 "food_name": d.food_name,
                 "food_category": d.food_category,
                 "quantity": d.quantity,

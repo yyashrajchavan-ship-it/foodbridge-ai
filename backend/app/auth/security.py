@@ -1,4 +1,5 @@
-from passlib.context import CryptContext
+import os
+import bcrypt
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -7,27 +8,20 @@ from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.models.user import User
 
-pwd_context = CryptContext(
-    schemes=["bcrypt"],
-    deprecated="auto"
-)
-SECRET_KEY = "foodbridge_ai_super_secret_key_change_in_production"
+SECRET_KEY = os.environ["SECRET_KEY"]
+if len(SECRET_KEY)<32:
+    raise RuntimeError("Set a unique random SECRET_KEY of at least 32 characters")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return bcrypt.hashpw(password.encode(),bcrypt.gensalt()).decode()
 
 
-def verify_password(
-    plain_password: str,
-    hashed_password: str
-) -> bool:
-    return pwd_context.verify(
-        plain_password,
-        hashed_password
-    )
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return bcrypt.checkpw(plain_password.encode(),hashed_password.encode())
+
 
 def create_access_token(data: dict):
 
@@ -67,7 +61,6 @@ def get_current_user(
             SECRET_KEY,
             algorithms=[ALGORITHM]
         )
-        print("JWT payload:", payload)
         user_id = payload.get("sub")
 
         if user_id is None:
@@ -75,10 +68,9 @@ def get_current_user(
         
         user = db.query(User).filter(User.id == int(user_id)).first()
 
-        if user is None:
+        if user is None or not user.is_active:
             raise credentials_exception
-        print("Authenticated user:", user.id, user.email)
         return user
 
-    except JWTError:
+    except (JWTError, TypeError, ValueError):
         raise credentials_exception

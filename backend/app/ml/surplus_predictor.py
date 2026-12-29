@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
-import joblib
+from functools import lru_cache
 import os
 import re
 from datetime import datetime, timedelta
@@ -18,7 +18,8 @@ def safe_extract_int(val, default=10) -> int:
     return int(digits[0]) if digits else default
 
 
-def train_and_save_models():
+@lru_cache(maxsize=1)
+def trained_models():
     """
     Trains Scikit-Learn ML models on historical food redistribution data
     and serializes model artifacts to disk.
@@ -46,7 +47,7 @@ def train_and_save_models():
 
     surplus_rf = RandomForestRegressor(n_estimators=50, random_state=42)
     surplus_rf.fit(X_surplus, y_surplus)
-    joblib.dump(surplus_rf, SURPLUS_MODEL_PATH)
+
 
     # -------------------------------------------------------------
     # 2. Train Spoilage Risk Classification Model (Random Forest Classifier)
@@ -68,30 +69,34 @@ def train_and_save_models():
 
     risk_rf = RandomForestClassifier(n_estimators=50, random_state=42)
     risk_rf.fit(X_risk, y_risk)
-    joblib.dump(risk_rf, RISK_MODEL_PATH)
-
-    print("[INFO] ML Models trained and serialized successfully!")
-
-
-# Ensure models are trained on startup if not present
-if not os.path.exists(SURPLUS_MODEL_PATH) or not os.path.exists(RISK_MODEL_PATH):
-    train_and_save_models()
+    return surplus_rf, risk_rf
 
 
 def predict_weekly_surplus(inventory_items=None):
     """
     Predicts 7-day food surplus quantities and risk levels using Scikit-Learn ML Model.
     """
-    if not os.path.exists(SURPLUS_MODEL_PATH):
-        train_and_save_models()
+    model = trained_models()[0]
+    stock=[]
+    categories={"bakery":1,"produce":2,"dairy":3,"packaged goods":4}
+    for item in inventory_items or []:
+        if item.status in ("Expired","Donated"):
+            continue
+        unit=(item.unit or "").lower().strip()
+        scale={"kg":1,"kgs":1,"kilograms":1,"kilogram":1,"g":0.001,"grams":0.001,"gram":0.001}.get(unit)
+        if not scale:
+            continue
+        try:
+            amount=float(item.quantity)*scale
+            days=(datetime.strptime(item.expiry_date,"%Y-%m-%d").date()-datetime.now().date()).days
+        except (TypeError,ValueError):
+            continue
+        if days>=0 and 0<amount<1e9:
+            stock.append([amount,days,categories.get(item.category.lower(),0)])
+    if not stock:
+        return {"forecast":[],"total_weekly_surplus_kg":0,"peak_days":[],
+                "recommendation":"Add unexpired inventory in kilograms or grams for a seven-day forecast."}
 
-    model = joblib.load(SURPLUS_MODEL_PATH)
-    
-    total_stock = 50
-    avg_shelf = 4
-    if inventory_items and len(inventory_items) > 0:
-        total_stock = sum(safe_extract_int(getattr(item, 'quantity', 10)) for item in inventory_items) // max(len(inventory_items), 1)
-    
     today = datetime.now()
     days_name = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     
@@ -104,10 +109,15 @@ def predict_weekly_surplus(inventory_items=None):
         day_idx = current_date.weekday()
         day_str = days_name[day_idx]
         
-        # Predict using ML model: [day_idx, category_code=0, total_stock, avg_shelf]
-        features = np.array([[day_idx, 0, total_stock, avg_shelf]])
-        pred_kg = float(model.predict(features)[0])
-        pred_kg = round(max(pred_kg, 5.0), 1)
+        active=[row for row in stock if row[1]>=i and row[0]>0]
+        pred_kg=0.0
+        if active:
+            predictions=model.predict([[day_idx,cat,qty,min(13,max(1,days-i))] for qty,days,cat in active])
+            for row,raw in zip(active,predictions):
+                estimate=min(row[0],max(0.0,float(raw))/min(7-i,row[1]-i+1))
+                row[0]-=estimate
+                pred_kg+=estimate
+        pred_kg=round(pred_kg,1)
         total_weekly_surplus += pred_kg
 
         if pred_kg > 40:
@@ -133,7 +143,7 @@ def predict_weekly_surplus(inventory_items=None):
         "forecast": forecast_results,
         "total_weekly_surplus_kg": round(total_weekly_surplus, 1),
         "peak_days": peak_days,
-        "recommendation": f"ML Predictor Warning: High surplus risk detected on {', '.join(peak_days) if peak_days else 'weekend'}. Pre-schedule NGO pickups to prevent waste."
+        "recommendation": "Experimental estimate using current kg/g inventory and a model trained on synthetic data. Review stock before scheduling pickups."
     }
 
 
@@ -141,10 +151,7 @@ def predict_spoilage_risk(hours_remaining, category="Cooked Meals", storage_temp
     """
     Predicts food spoilage risk category using Scikit-Learn Classifier.
     """
-    if not os.path.exists(RISK_MODEL_PATH):
-        train_and_save_models()
-
-    model = joblib.load(RISK_MODEL_PATH)
+    model = trained_models()[1]
 
     category_map = {"Cooked Meals": 0, "Bakery": 1, "Produce": 2, "Dairy": 3, "Packaged Goods": 4}
     cat_code = category_map.get(category, 0)

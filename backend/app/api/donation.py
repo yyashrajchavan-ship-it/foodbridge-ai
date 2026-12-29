@@ -17,23 +17,16 @@ router = APIRouter(
 @router.post("/")
 def add_donation(
     data: DonationCreate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    data.business_id = db.query(Business).filter_by(user_id=current_user.id).one().id
     donation = create_donation(db, data)
 
     return {
         "message": "Donation added successfully",
         "donation_id": donation.id
     }
-
-@router.get("/business/{business_id}")
-def get_donations(
-    business_id: int,
-    db: Session = Depends(get_db)
-):
-    donations = get_business_donations(db, business_id)
-
-    return donations
 
 @router.get("/my")
 def get_my_donations(
@@ -74,12 +67,3 @@ def my_dashboard_stats(
         db,
         business.id
     )
-
-
-@router.get("/dashboard/{business_id}")
-def dashboard_stats(
-    business_id: int,
-    db: Session = Depends(get_db)
-):
-    return get_dashboard_stats(db, business_id)
-

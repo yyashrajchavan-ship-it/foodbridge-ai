@@ -31,59 +31,94 @@ app = FastAPI(
     version="1.0.0"
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
-)
+from fastapi import Depends, HTTPException, Request
+from collections import OrderedDict, deque
+from time import monotonic
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from pathlib import Path
+from app.auth.security import get_current_user
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import text
+import os
+
+if not os.getenv("FOODBRIDGE_PRODUCTION"):
+    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173","http://127.0.0.1:5173"],
+                       allow_methods=["*"], allow_headers=["*"])
+
+# Burst limits for the single-process web service. Render supplies the forwarded client IP.
+buckets = OrderedDict()
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    path = request.url.path
+    if request.method == "POST" and (path.startswith("/api/auth/") or path.endswith("-otp")):
+        now = monotonic()
+        client = request.client.host if request.client else "unknown"
+        if os.getenv("RENDER"):
+            client = request.headers.get("x-forwarded-for",client).split(",")[-1].strip()
+        key = (client, path.rsplit("/",1)[-1])
+        recent = buckets.setdefault(key, deque())
+        buckets.move_to_end(key)
+        if len(buckets)>10000:
+            buckets.popitem(last=False)
+        while recent and recent[0]<now-60:
+            recent.popleft()
+        if len(recent)>=(8 if path.endswith("-otp") else 20):
+            return JSONResponse({"detail":"Too many attempts. Retry in one minute."},status_code=429)
+        recent.append(now)
+    response = await call_next(request)
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"]="no-store"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    return response
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    err=exc.errors()[0]
+    return JSONResponse({"detail":f"{err['loc'][-1]} - {err['msg']}"},status_code=422)
+
+@app.exception_handler(IntegrityError)
+async def duplicate(request, exc):
+    return JSONResponse({"detail":"Record already exists or conflicts with another change."},status_code=409)
+
+def require_role(*roles):
+    def guard(user=Depends(get_current_user)):
+        if user.role not in roles:
+            raise HTTPException(403,"Account type not permitted")
+    return [Depends(guard)]
 
 # Application Routers
 app.include_router(auth_router)
-app.include_router(donation_router)
-app.include_router(inventory_router)
-app.include_router(barcode_router)
+app.include_router(donation_router, dependencies=require_role("business"))
+app.include_router(inventory_router, dependencies=require_role("business"))
+app.include_router(barcode_router, dependencies=require_role("business"))
 app.include_router(
     dashboard_router,
     prefix="/dashboard",
-    tags=["Dashboard"]
+    tags=["Dashboard"], dependencies=require_role("admin")
 )
-app.include_router(ngo_router)
-app.include_router(business_router)
-app.include_router(individual_router)
-app.include_router(volunteer_router)
-app.include_router(admin_router)
-app.include_router(ml_router)
-
-
-# Startup initialization for schema migrations and default core role accounts
-@app.on_event("startup")
-def init_default_accounts():
-    from app.database.database import SessionLocal
-    from app.services.auth_service import seed_core_accounts
-    from app.database.migrate_donations import migrate_donations_schema
-
-    try:
-        migrate_donations_schema()
-    except Exception as e:
-        print("[MIGRATION STARTUP ERROR]:", e)
-
-    db = SessionLocal()
-    try:
-        seed_core_accounts(db)
-        print("[INFO] Default core role accounts verified and seeded successfully.")
-    except Exception as e:
-        db.rollback()
-        print("[INIT CORE ACCOUNTS ERROR]:", e)
-    finally:
-        db.close()
+app.include_router(ngo_router,dependencies=[Depends(get_current_user)])
+app.include_router(business_router, dependencies=require_role("business"))
+app.include_router(individual_router, dependencies=require_role("individual"))
+app.include_router(volunteer_router, dependencies=require_role("volunteer"))
+app.include_router(admin_router, dependencies=require_role("admin"))
+app.include_router(ml_router, dependencies=require_role("business"))
 
 
 
-@app.get("/")
-def home():
-    return {
-        "message": "Welcome to FoodBridge AI API",
-        "status": "Backend Running Successfully"
-    }
+@app.get("/healthz")
+def health():
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    return {"status":"ok"}
+
+web=(Path(__file__).resolve().parents[2]/"frontend"/"dist").resolve()
+@app.get("/{path:path}",include_in_schema=False)
+def frontend(path:str):
+    if path.startswith("api/") or not web.is_dir():
+        raise HTTPException(404)
+    asset=(web/path).resolve()
+    if not asset.is_relative_to(web):
+        raise HTTPException(404)
+    return FileResponse(asset if asset.is_file() else web/"index.html")

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+﻿from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import math
 import re
@@ -211,7 +211,7 @@ def get_available_donations(
             "food_category": donation.food_category,
             "quantity": donation.quantity,
             "expiry_date": donation.expiry_date,
-            "pickup_address": donation.pickup_address,
+            "pickup_address": business.city if business else "Individual pickup",
             "status": donation.status,
             "business_name": b_name,
             "distance_km": distance
@@ -248,7 +248,7 @@ def get_my_accepted_donations(
 
     response = []
     for donation, business, task, volunteer in results:
-        delivery_otp = str((donation.id * 243 + 7913) % 9000 + 1000)
+        delivery_otp = None
         if task and task.delivery_otp:
             delivery_otp = task.delivery_otp
 
@@ -333,6 +333,7 @@ def get_ngo_history(
 @router.get("/donations/{donation_id}")
 def get_donation_details(
     donation_id: int,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     result = (
@@ -346,6 +347,9 @@ def get_donation_details(
         raise HTTPException(status_code=404, detail="Donation not found")
 
     donation, business = result
+    profile=db.query(NGO).filter_by(user_id=current_user.id).first()
+    if not profile or donation.accepted_by_ngo_id not in (None,profile.id):
+        raise HTTPException(403,"Donation not available for this account")
     b_name = business.business_name if business else (f"{donation.contact_person} (Individual Donor)" if donation.contact_person else "Individual Donor")
 
     return {
@@ -355,11 +359,11 @@ def get_donation_details(
         "quantity": donation.quantity,
         "manufacturing_date": donation.manufacturing_date,
         "expiry_date": donation.expiry_date,
-        "pickup_address": donation.pickup_address,
+        "pickup_address": donation.pickup_address if donation.accepted_by_ngo_id else "Shared after acceptance",
         "pickup_time": donation.pickup_time,
-        "contact_person": donation.contact_person,
-        "phone": donation.phone,
-        "special_instructions": donation.special_instructions,
+        "contact_person": donation.contact_person if donation.accepted_by_ngo_id else "Shared after acceptance",
+        "phone": donation.phone if donation.accepted_by_ngo_id else "Shared after acceptance",
+        "special_instructions": donation.special_instructions if donation.accepted_by_ngo_id else "Shared after acceptance",
         "image_url": donation.image_url,
         "status": donation.status,
         "business_name": b_name
@@ -380,8 +384,11 @@ def accept_donation(
     if not ngo:
         raise HTTPException(status_code=404, detail="NGO profile not found")
 
-    donation.status = "Accepted"
-    donation.accepted_by_ngo_id = ngo.id
+    from datetime import date
+    if donation.expiry_date < date.today().isoformat():
+        raise HTTPException(409,'Offer has expired')
+    if not db.query(Donation).filter_by(id=donation_id,status="Available").update({"status":"Accepted","accepted_by_ngo_id":ngo.id}):
+        raise HTTPException(409, "This offer is no longer available")
     db.commit()
     db.refresh(donation)
 
@@ -407,7 +414,7 @@ def complete_donation(
         raise HTTPException(status_code=404, detail="Donation not found or not accepted by this NGO")
 
     task = db.query(DeliveryTask).filter(DeliveryTask.donation_id == donation_id).first()
-    if task and not task.delivery_otp_verified:
+    if not task or not task.delivery_otp_verified:
         raise HTTPException(
             status_code=400,
             detail="Cannot complete donation yet. The transport rider must verify the 4-digit Delivery Handover OTP upon arrival!"

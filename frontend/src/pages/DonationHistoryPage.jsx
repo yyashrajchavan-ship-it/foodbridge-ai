@@ -21,12 +21,17 @@ export default function DonationHistoryPage() {
   const business = storedUser?.business || getStoredJSON("profile", null);
 
   useEffect(() => {
+    const refresh = setInterval(() => { if (!document.hidden) loadDonations(true); }, 15000);
+    return () => clearInterval(refresh);
+  }, []);
+
+  useEffect(() => {
     loadDonations();
   }, []);
 
-  async function loadDonations() {
+  async function loadDonations(silent = false) {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const data = await getBusinessDonations(businessId);
       setDonations(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -200,7 +205,7 @@ export default function DonationHistoryPage() {
                 <tbody className="divide-y divide-gray-100 text-sm">
                   {filtered.map((donation) => (
                     <tr key={donation.id} className="hover:bg-slate-50 transition">
-                      <td className="p-4 font-bold text-gray-900">🍱 {donation.food_name}</td>
+                      <td className="p-4 font-bold text-gray-900">🍱 {donation.food_name}{donation.pickup_otp && <strong className="block text-emerald-800">Pickup OTP · {donation.pickup_otp}</strong>}</td>
                       <td className="p-4 text-gray-600">
                         <span className="bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg text-xs font-semibold">
                           {donation.food_category}

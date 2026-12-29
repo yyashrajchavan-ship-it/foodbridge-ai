@@ -20,16 +20,8 @@ export default function SurplusForecastCard() {
       setRecommendation(data.recommendation || "Scikit-Learn ML Model active.");
     } catch (err) {
       console.error("Failed to load ML forecast:", err);
-      setForecastData([
-        { day: "Mon", surplusKg: 12, risk: "Low", color: "bg-gradient-to-t from-emerald-600 to-emerald-400" },
-        { day: "Tue", surplusKg: 18, risk: "Low", color: "bg-gradient-to-t from-emerald-600 to-emerald-400" },
-        { day: "Wed", surplusKg: 25, risk: "Medium", color: "bg-gradient-to-t from-amber-600 to-amber-400" },
-        { day: "Thu", surplusKg: 30, risk: "Medium", color: "bg-gradient-to-t from-amber-600 to-amber-400" },
-        { day: "Fri", surplusKg: 65, risk: "High Surplus Risk", color: "bg-gradient-to-t from-rose-600 to-rose-400" },
-        { day: "Sat", surplusKg: 80, risk: "High Surplus Risk", color: "bg-gradient-to-t from-rose-600 to-rose-400" },
-        { day: "Sun", surplusKg: 45, risk: "Medium", color: "bg-gradient-to-t from-amber-600 to-amber-400" },
-      ]);
-      setRecommendation("Peak surplus forecast: Pre-schedule pickup orders.");
+      setForecastData([]);
+      setRecommendation("Forecast unavailable. Check the server connection and retry.");
     } finally {
       setLoading(false);
     }

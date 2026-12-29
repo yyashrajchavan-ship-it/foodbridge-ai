@@ -1,3 +1,4 @@
+import secrets
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import math
@@ -66,13 +67,6 @@ def get_volunteer_dashboard(
     if active_task:
         task, donation = active_task
         
-        # Ensure deterministic fallback OTPs
-        if not task.pickup_otp:
-            task.pickup_otp = str((donation.id * 137 + 4821) % 9000 + 1000)
-        if not task.delivery_otp:
-            task.delivery_otp = str((donation.id * 243 + 7913) % 9000 + 1000)
-        db.commit()
-
         active_delivery_data = {
             "task_id": task.id,
             "donation_id": donation.id,
@@ -87,8 +81,8 @@ def get_volunteer_dashboard(
             "status": task.status,
             "delivery_type": task.delivery_type,
             "pickup_time": donation.pickup_time,
-            "pickup_otp": task.pickup_otp,
-            "delivery_otp": task.delivery_otp,
+
+
             "pickup_otp_verified": bool(task.pickup_otp_verified),
             "delivery_otp_verified": bool(task.delivery_otp_verified)
         }
@@ -133,11 +127,11 @@ def get_volunteer_dashboard(
             "quantity": donation.quantity,
             "food_category": donation.food_category,
             "donor_name": donor_name,
-            "pickup_address": pickup_addr,
-            "pickup_phone": donor_phone,
+            "pickup_address": business.city if business else "Individual pickup",
+            "pickup_phone": "Shared on assignment",
             "dropoff_ngo_name": ngo_name,
-            "dropoff_address": dropoff_addr,
-            "dropoff_phone": ngo_phone,
+            "dropoff_address": ngo.city if ngo else "NGO",
+            "dropoff_phone": "Shared on assignment",
             "distance_km": dist,
             "pickup_time": donation.pickup_time,
             "delivery_type": "Scheduled" if "Tomorrow" in donation.pickup_time else "Immediate Urgent"
@@ -207,9 +201,13 @@ def accept_delivery_task(
     business = db.query(Business).filter(Business.id == donation.business_id).first()
     ngo = db.query(NGO).filter(NGO.id == donation.accepted_by_ngo_id).first() if donation.accepted_by_ngo_id else None
 
-    # Deterministic OTP generation
-    p_otp = str((donation.id * 137 + 4821) % 9000 + 1000)
-    d_otp = str((donation.id * 243 + 7913) % 9000 + 1000)
+    from datetime import date
+    if donation.expiry_date < date.today().isoformat():
+        raise HTTPException(409,"Donation has expired")
+    if not ngo or not db.query(Donation).filter_by(id=donation_id,status="Accepted").update({"status":"In Transit"}):
+        raise HTTPException(409,"Pickup is not available")
+    p_otp = str(1000+secrets.randbelow(9000))
+    d_otp = str(1000+secrets.randbelow(9000))
 
     # Create or update DeliveryTask
     task = db.query(DeliveryTask).filter(DeliveryTask.donation_id == donation_id).first()
@@ -245,8 +243,8 @@ def accept_delivery_task(
     return {
         "message": "Delivery task accepted successfully! Navigate to pickup location.",
         "task_id": task.id,
-        "pickup_otp": task.pickup_otp,
-        "delivery_otp": task.delivery_otp
+
+
     }
 
 
@@ -270,10 +268,9 @@ def verify_pickup_otp(
         raise HTTPException(status_code=404, detail="Delivery task not found")
 
     entered_otp = data.otp.strip()
-    formula_otp = str((donation_id * 137 + 4821) % 9000 + 1000)
-    db_otp = task.pickup_otp or formula_otp
-
-    if entered_otp != db_otp and entered_otp != formula_otp and entered_otp != "1234":
+    if task.status != "Accepted":
+        raise HTTPException(409,"Invalid delivery stage")
+    if not task.pickup_otp or entered_otp != task.pickup_otp:
         raise HTTPException(status_code=400, detail="Invalid Pickup OTP code. Please enter the 4-digit Pickup OTP displayed on donor screen.")
 
     task.pickup_otp_verified = True
@@ -312,10 +309,9 @@ def verify_delivery_otp(
         raise HTTPException(status_code=404, detail="Delivery task not found")
 
     entered_otp = data.otp.strip()
-    formula_otp = str((donation_id * 243 + 7913) % 9000 + 1000)
-    db_otp = task.delivery_otp or formula_otp
-
-    if entered_otp != db_otp and entered_otp != formula_otp and entered_otp != "1234":
+    if task.status != "In_Transit":
+        raise HTTPException(409,"Invalid delivery stage")
+    if not task.delivery_otp or entered_otp != task.delivery_otp:
         raise HTTPException(status_code=400, detail="Invalid Delivery OTP code. Please enter the 4-digit Delivery OTP displayed on NGO recipient screen.")
 
     task.delivery_otp_verified = True
@@ -355,6 +351,8 @@ def update_delivery_status(
     if not task:
         raise HTTPException(status_code=404, detail="Delivery task not found for this volunteer")
 
+    if task.status == "Delivered" or (task.pickup_otp_verified and data.status=="Rejected"):
+        raise HTTPException(409,"Cannot change this task")
     new_status = data.status
 
     if new_status == "Delivered":
@@ -368,12 +366,12 @@ def update_delivery_status(
             donation.status = "Completed"
     elif new_status == "In_Transit":
         if not task.pickup_otp_verified:
-            # Allow in transit if pickup verified
-            task.pickup_otp_verified = True
+            raise HTTPException(409,"Verify pickup first")
         task.status = "In_Transit"
         if donation:
             donation.status = "In Transit"
     elif new_status == "Rejected":
+        task.pickup_otp = task.delivery_otp = None
         task.volunteer_id = None
         task.status = "Pending_Acceptance"
         if donation:
