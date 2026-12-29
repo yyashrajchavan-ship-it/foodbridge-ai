@@ -20,14 +20,9 @@ This copy is based on [rounak-98/food-redistribution-ai](https://github.com/roun
 
 ## Live application
 
-[Open FoodBridge AI](https://foodbridge-ai-yashraj.arcanetoast16384.chatgpt.site/)
+[Open FoodBridge AI](https://foodbridge-yashraj.onrender.com/) or [create an account](https://foodbridge-yashraj.onrender.com/select-account). React and FastAPI use the same service with PostgreSQL. GitHub Pages redirects to this address.
 
-The production site runs from the [live](live/) directory using a server-side Worker, ChatGPT sign-in and a shared D1 database. GitHub Pages redirects to it. Changes here require a separate Sites deployment.
-
-Sign in to post, reserve or release an offer. The donor confirms collection. The board refreshes every ten seconds. Pickup estimates use nearest-neighbour regression on recorded outcomes, starting after five completed or expired listings in the same city. These are experimental estimates.
-
-The Python service has its own database and deployment. The Sites board and the original Python app do not share accounts or listings.
-
+The earlier Sites board under [live](live/) uses separate accounts and storage. No data was transferred between services.
 
 ## Original React and Python application
 
